@@ -1,71 +1,116 @@
-"""Panel 1A as a treemap of carbon mass (Gt C): life vs plastics, with 2050.
+"""Panel 1A: treemap of carbon in life and plastics, with a zoom inset on plastics.
 
-Reproduces the layout mocked up on 2026-11-05. Every box area is
-proportional to carbon mass (K mm^2 per Gt C), including the 1 Gt key and
-the 2050 projection.
+Generates the main 1A panel (promoted from demo v2 on 2026-11-15). The previous
+treemap generator is archive/make_treemap.2026-11-15-before-inset.py and its output is
+backup/1a.plastics-production.2026-11-15-before-inset.svg. demo/make_treemap_inset.py
+is the earlier v1 of this layout.
 
-Life: plants on the left; a right column with fungi, then a row of archaea
-and protists (the empty slot above protists is where animals would sit),
-then bacteria. Animals are pulled out of the treemap and set beside the
-plastics, joined to the "Surface" block by a wedge, so the two can be
-compared directly.
+Changes from the v1 demo, from the composite review on 2026-11-15:
+  * Every font size is set in printed points at the 160 mm text width (PRINT_SCALE is the
+    composite's mm-to-print factor), with three tiers: 7 pt headings, 6 pt names and
+    values, 5 pt notes. Nothing prints below 5 pt.
+  * The panel is narrower (about 200 mm instead of 258) and as tall as 1B, so the
+    composite prints at a larger scale and the two panels share a bottom edge.
+  * The zoom uses 1B's style: black outline on the source tile and on the inset, with
+    straight connector lines, no filled wedge.
+  * The plastics blues are 1B's bottle blues (#2374c5 surface, #1b5998 recycled, #a4caee
+    incinerated).
+  * Small groups (protists, animals) carry name and value on one external label; the
+    inset's 1 Gt key moves to the top right, beside the title; the 2050 block is
+    left-aligned under the animals so the inset has no empty corner.
 
-Plastics (2026, plastics_numbers.py): Surface = landfill, environment or in
-use; Recycled; Incinerated. 2050 = cumulative plastic produced by 2050
-(Pottinger 2024 projection, same carbon fraction).
-
-Run: python make_treemap.py  ->  1a.plastics-production.svg (the main 1A panel)
+Run: python make_treemap.py  ->  1a.plastics-production.svg and png/1a.plastics-production.png
 """
 import csv
 import math
+import shutil
+import subprocess
 from pathlib import Path
 
-import plastics_numbers as N
-
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "1a.plastics-production.svg"
+import plastics_numbers as N  # noqa: E402
 
-_rows = {int(r["Year"]): r for r in csv.DictReader(open(N.CSV))}
-PROJ_YEAR = 2050
-PROJ_C = float(_rows[PROJ_YEAR]["Total Produced"]) * N.CARBON_FRACTION
+OUT = HERE / "1a.plastics-production.svg"
+PNG = HERE / "png" / "1a.plastics-production.png"
+
+# ---------------------------------------------------------------- print sizing
+PRINT_SCALE = 160.0 / 412.0       # composite width ~412 mm printed at 160 mm
+PT = 0.3528 / PRINT_SCALE         # source mm per printed point
+
+
+def pt(p):
+    return round(p * PT, 3)
+
+
+H1, H2, H3 = pt(7.0), pt(6.0), pt(5.0)  # heading, name/value, note
 
 L = N.LIFE_C
-FONT = "Arial, Helvetica, sans-serif"
-G = 0.8                 # gap between boxes, mm
-RX = 0.9                # corner radius, mm
+CF = N.CARBON_FRACTION
+_rows = {int(r["Year"]): r for r in csv.DictReader(open(N.CSV))}
+PROJ_YEAR = 2050
+_p = _rows[PROJ_YEAR]
+P50 = {"produced": float(_p["Total Produced"]) * CF,
+       "recycled": float(_p["Total Recycled"]) * CF,
+       "incinerated": float(_p["Total Incinerated"]) * CF}
+P50["surface"] = P50["produced"] - P50["recycled"] - P50["incinerated"]
+P26 = {"produced": N.PRODUCED_C, "recycled": N.RECYCLED_C,
+       "incinerated": N.INCINERATED_C, "surface": N.REMAINING_C}
 
-COL = {  # fill, label ink
+FONT = "Arial, Helvetica, sans-serif"
+G = 0.8
+RX = 0.9
+COL = {
     "Plants":   ("#7de8a1", "#1f3a29"),
     "Bacteria": ("#c59bed", "#2e2338"),
     "Fungi":    ("#f0c5a6", "#3a2c22"),
-    "Archaea":  ("#ecde97", "#c9a227"),
-    "Protists": ("#7cd9de", "#2fa3ad"),
-    "Animals":  ("#f2b3b4", "#e04848"),
+    "Archaea":  ("#ecde97", "#7a6210"),
+    "Protists": ("#7cd9de", "#1d6f75"),
+    "Animals":  ("#f2b3b4", "#c23434"),
 }
-BLUE, BLUE_LT, BLUE_DK, BLUE_PALE = "#2a5fa0", "#7db3e8", "#1b5998", "#d2e3f5"
-SURFACE_INK = "#8ab4e0"
+# 1B bottle blues
+SURF, REC, INC = "#2374c5", "#1b5998", "#a4caee"
+INK = "#1b5998"
+ZOOM = "#000000"
+ZW = 0.756                        # zoom outline and connectors, mm: same as 1B's zoom box (~0.8 pt)
+LW = 0.46                         # every other line, mm: 0.5 pt at print, the usual journal minimum
 
-# ---------------------------------------------------------------- geometry
-X0, Y0, H = 5.4, 12.0, 142.6                    # life treemap origin and height
-TOTAL = sum(L.values())                          # 545 Gt C
-K = 36.9                                         # mm^2 per Gt C
-wP = L["Plants"] * K / H
-wR = (TOTAL - L["Plants"]) * K / H
-xR = X0 + wP
-hF = L["Fungi"] * K / wR
-hRow = (L["Archaea"] + L["Protists"] + L["Animals"]) * K / wR
-wA = L["Archaea"] * K / hRow
-wSub = wR - wA
-hSlot = L["Animals"] * K / wSub                  # empty slot = animals' place
-hPr = L["Protists"] * K / wSub
-hB = L["Bacteria"] * K / wR
+# ---------------------------------------------------------------- scales and frame
+PANEL_H = 151.08                  # = 1B height, so the bottoms line up
+X0, Y0 = 2.0, 8.0                 # room above the treemap for the archaea label
+H = PANEL_H - Y0 - 1.0
+K = 24.0                          # mm^2 per Gt C
+MAG = 5.0                         # inset area magnification (about 2.24x linear)
+KI = K * MAG
 
-boxes = {  # outer cell (x, y, w, h) before the gap inset
-    "Plants":   (X0, Y0, wP, H),
-    "Fungi":    (xR, Y0, wR, hF),
-    "Archaea":  (xR, Y0 + hF, wA, hRow),
-    "Protists": (xR + wA, Y0 + hF + hSlot, wSub, hPr),
-    "Bacteria": (xR, Y0 + hF + hRow, wR, hB),
+# Squarified treemap (Bruls et al. 2000) on the W_T x H rectangle. Plants (81% of the
+# carbon) is one full-width row; everything else fills a strip of squarified columns:
+#     bacteria | archaea over (protists, animals) | plastics over fungi
+# The strip goes along the top so plastics sits in the treemap's top-right corner, next
+# to the inset (the zoom and the inset title's horizontal link need it there). Squarify
+# alone would put the plastics/fungi column before the archaea one; it is moved to the
+# right edge for the zoom.
+TOTAL = sum(L.values()) + P26["produced"]
+W_T = TOTAL * K / H
+hP = L["Plants"] * K / W_T
+hs = (TOTAL - L["Plants"]) * K / W_T            # strip height
+yS = Y0                                         # strip on top, plants below
+wB = L["Bacteria"] * K / hs
+w2 = (L["Archaea"] + L["Protists"] + L["Animals"]) * K / hs
+hAr = L["Archaea"] * K / w2
+hRow = hs - hAr
+wPr = L["Protists"] * K / hRow
+w3 = (L["Fungi"] + P26["produced"]) * K / hs
+hPl = P26["produced"] * K / w3
+x2, x3 = X0 + wB, X0 + wB + w2
+
+cells = {
+    "Plants":   (X0, Y0 + hs, W_T, hP),
+    "Bacteria": (X0, yS, wB, hs),
+    "Archaea":  (x2, yS, w2, hAr),
+    "Protists": (x2, yS + hAr, wPr, hRow),
+    "Animals":  (x2 + wPr, yS + hAr, w2 - wPr, hRow),
+    "Plastics": (x3, yS, w3, hPl),
+    "Fungi":    (x3, yS + hPl, w3, hs - hPl),
 }
 
 parts = []
@@ -80,124 +125,200 @@ def rect(x, y, w, h, fill, inset=True, extra=""):
     return x, y, w, h
 
 
-def text(x, y, s, size, fill, anchor="middle", weight="normal", rotate=False):
+def text(x, y, s, size, fill, anchor="middle", weight="normal", rotate=False, style=""):
     tr = f' transform="rotate(-90 {x:.2f} {y:.2f})"' if rotate else ""
+    st = f' font-style="{style}"' if style else ""
     add(f'<text x="{x:.2f}" y="{y:.2f}" font-family="{FONT}" font-size="{size}" '
-        f'font-weight="{weight}" text-anchor="{anchor}" fill="{fill}"{tr}>{s}</text>')
+        f'font-weight="{weight}" text-anchor="{anchor}" fill="{fill}"{st}{tr}>{s}</text>')
+
+
+def line(x1, y1, x2, y2, stroke, sw=0.25):
+    add(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" '
+        f'stroke="{stroke}" stroke-width="{sw}"/>')
 
 
 def gt(v):
     return f"{v:.1f}".rstrip("0").rstrip(".") + " Gt"
 
 
-# no title: the panel letter and title go in the composite / caption
+CAP = 0.716                       # Arial cap height, em
 
-# ---------------------------------------------------------------- life
-drawn = {n: rect(*b, COL[n][0]) for n, b in boxes.items()}
+# ---------------------------------------------------------------- treemap
+drawn = {}
+for n, c in cells.items():
+    drawn[n] = rect(*c, SURF if n == "Plastics" else COL[n][0])
 
 x, y, w, h = drawn["Plants"]
-text(x + w / 2, y + h / 2 - 1.0, "Plants", 10.4, COL["Plants"][1])
-text(x + w / 2, y + h / 2 + 10.6, gt(L["Plants"]), 8.0, COL["Plants"][1])
+text(x + w / 2, y + h / 2 - 1.0, "Plants", H1 * 1.15, COL["Plants"][1], weight="bold")
+text(x + w / 2, y + h / 2 + H1 * 1.3, gt(L["Plants"]), H2 * 1.15, COL["Plants"][1])
 
 x, y, w, h = drawn["Bacteria"]
-text(x + w / 2 - 1.2, y + h / 2, "Bacteria", 8.8, COL["Bacteria"][1], rotate=True)
-text(x + w / 2 + 5.4, y + h / 2, gt(L["Bacteria"]), 6.0, COL["Bacteria"][1], rotate=True)
+text(x + w / 2, y + h / 2 - 0.6, "Bacteria", H1, COL["Bacteria"][1], weight="bold")
+text(x + w / 2, y + h / 2 + H2 * 1.25, gt(L["Bacteria"]), H2, COL["Bacteria"][1])
 
-# empty slot where animals sit in the treemap (they are drawn beside the plastics)
-sx_, sy_ = xR + wA + G / 2, Y0 + hF + G / 2
-add(f'<rect x="{sx_:.3f}" y="{sy_:.3f}" width="{wSub-G:.3f}" height="{hSlot-G:.3f}" rx="{RX}" '
-    f'fill="#ffffff" stroke="#d6d6d6" stroke-width="0.3"/>')
+PT_ = drawn["Plastics"]
 
-x, y, w, h = drawn["Fungi"]
-text(x + w / 2, y + h / 2 + 0.4, "Fungi", 5.2, COL["Fungi"][1])
-text(x + w / 2, y + h / 2 + 5.6, gt(L["Fungi"]), 3.6, COL["Fungi"][1])
 
+def callout(n, xl, y_from, y_to):
+    """Vertical leader from a tile edge to a label that ends just left of the leader."""
+    line(xl, y_from, xl, y_to, COL[n][1], LW)
+    add(f'<text x="{xl - 1.0:.2f}" y="{y_to + H2 * CAP / 2:.2f}" font-family="{FONT}" '
+        f'font-size="{H2}" text-anchor="end" fill="{COL[n][1]}">'
+        f'<tspan font-weight="bold">{n}</tspan> {gt(L[n])}</text>')
+
+
+# archaea is on the strip's top edge: leader up, label above the treemap
 x, y, w, h = drawn["Archaea"]
-text(x + w / 2, y + h / 2 + 1.3, gt(L["Archaea"]), 3.6, COL["Archaea"][1])
-lab_end = X0 + wP - 3.2                       # labels sit inside the plants box
-EM = {"Archaea": 3.7246, "Protists": 3.334}       # Arial advance widths, em
-lab_x = lab_end - EM["Archaea"] * 5.2              # shared left edge, longest label ends at lab_end
-ya = y + h / 2 + 1.2
-text(lab_x, ya, "Archaea", 5.2, COL["Archaea"][1], anchor="start")
+callout("Archaea", x + w / 2, y, Y0 - 3.6)
 
-x, y, w, h = drawn["Protists"]
-text(x + w / 2, y + h / 2 + 1.3, gt(L["Protists"]), 3.6, COL["Protists"][1])
-yp = ya + 7.6
-text(lab_x, yp, "Protists", 5.2, COL["Protists"][1], anchor="start")
-yl = min(max(yp - 1.6, y + 1.5), y + h - 1.5)  # leader stays within the box
-add(f'<line x1="{lab_x + EM['Protists'] * 5.2 + 1.4:.2f}" y1="{yl:.2f}" x2="{x+w*0.35:.2f}" y2="{yl:.2f}" '
-    f'stroke="{COL["Protists"][1]}" stroke-width="0.25"/>')
+# protists, animals and fungi touch the plants box: leaders down into it, as a
+# staircase so each label ends left of its own leader and clears the others
+y_edge = Y0 + hs - G / 2
+step = H2 * 1.3
+for i, n in enumerate(("Protists", "Animals", "Fungi")):
+    x, y, w, h = drawn[n]
+    callout(n, x + w / 2, y + h, y_edge + 4.5 + i * step)
 
-# ---------------------------------------------------------------- plastics, 2026
-side = math.sqrt(N.PRODUCED_C * K)
-PX = 168.4
-PY = sy_ + (hSlot - G) / 2 - side / 2              # plastics centred on the animal box, which sits level with the empty slot
-GAPC = 4.4                                       # space between surface and right column
-wS = N.REMAINING_C * K / side
-wC = (N.RECYCLED_C + N.INCINERATED_C) * K / side
-hRe = N.RECYCLED_C * K / wC
-hIn = N.INCINERATED_C * K / wC
-sx, sy, sw, sh = rect(PX, PY, wS, side, BLUE_LT, inset=False)
-cx = PX + wS + GAPC
-rect(cx, PY, wC, hRe - G / 2, BLUE_DK, inset=False)
-rect(cx, PY + hRe + G / 2, wC, hIn - G / 2, BLUE_PALE, inset=False)
-
-text(sx + sw / 2, sy + sh / 2 + 1.3, gt(N.REMAINING_C), 3.6, BLUE_DK)
-text(sx + sw / 2, sy + sh + 4.6, "Surface", 3.6, SURFACE_INK)
-lx = cx + wC + 1.4
-text(lx, PY + 2.6, gt(N.RECYCLED_C), 3.6, BLUE, anchor="start")
-text(lx, PY + 7.4, "Recycled", 3.6, BLUE, anchor="start")
-text(lx, PY + hRe + 4.4, gt(N.INCINERATED_C), 3.6, BLUE, anchor="start")
-text(lx, PY + hRe + 9.2, "Incinerated", 3.6, BLUE, anchor="start")
-
-# bracket and heading over the plastics block
-bx0, bx1, by = PX, cx + wC, PY - 2.0
-bmid = (bx0 + bx1) / 2
-add(f'<path d="M{bx0:.2f},{by+1.0:.2f} V{by:.2f} H{bx1:.2f} V{by+1.0:.2f} '
-    f'M{bmid:.2f},{by:.2f} V{by-0.9:.2f}" fill="none" stroke="{BLUE}" stroke-width="0.25"/>')
-text((bx0 + bx1) / 2, PY - 5.0, f"Plastics {N.PRODUCED_C:.1f} Gt", 5.2, BLUE)
-
-# ---------------------------------------------------------------- animals, beside plastics
-aw, ah = wSub - G, hSlot - G                     # same shape as the empty slot
-ax1 = PX - 7.4
-ax0, ay0 = ax1 - aw, sy_                         # same height as the empty slot
-add('<defs><linearGradient id="zoom" x1="0" y1="0" x2="1" y2="0">'
-    f'<stop offset="0" stop-color="{COL["Animals"][0]}" stop-opacity="0.85"/>'
-    f'<stop offset="1" stop-color="{BLUE_LT}" stop-opacity="0.25"/></linearGradient></defs>')
-add(f'<polygon points="{ax1:.2f},{ay0:.2f} {sx:.2f},{sy:.2f} {sx:.2f},{sy+sh:.2f} '
-    f'{ax1:.2f},{ay0+ah:.2f}" fill="url(#zoom)"/>')
-rect(ax0, ay0, aw, ah, COL["Animals"][0], inset=False)
-text(ax0 + aw / 2, ay0 + ah / 2 + 1.3, gt(L["Animals"]), 3.6, COL["Animals"][1])
-text(ax0 + aw / 2, ay0 - 2.3, "Animal", 5.2, COL["Animals"][1])
-# ratio on the wedge: surface plastic carbon over animal carbon
-add(f'<text x="{(ax1 + sx) / 2:.2f}" y="{ay0 + ah / 2 + 1.0:.2f}" font-family="{FONT}" '
-    f'font-size="2.8" font-style="italic" text-anchor="middle" fill="#6b6b6b">'
-    f'{N.REMAINING_C / L["Animals"]:.1f}×</text>')
-
-# ---------------------------------------------------------------- key, bottom right
+# 1 Gt key, bottom left of the plants box
 ks = math.sqrt(K)
-kx = 156.0
-ky = Y0 + H - 11.0                               # second text line ends on the treemap baseline
-rect(kx, ky, ks, ks, "#676767", inset=False)
-text(kx + ks + 2.2, ky + 4.6, "= 1 Gigatonne (Gt)", 5.2, "#000000", anchor="start")
-text(kx + ks + 2.2 + 4.5, ky + 10.6, "of carbon", 5.2, "#000000", anchor="start")
+kx, ky = X0 + 4.0, Y0 + H - 4.0 - ks
+rect(kx, ky, ks, ks, "#555555", inset=False)
+text(kx + ks + 1.8, ky + ks / 2 + H2 * CAP / 2, "= 1 Gt of carbon", H2, "#1f3a29", anchor="start")
 
-# ---------------------------------------------------------------- 2050 projection, middle right
-ps = math.sqrt(PROJ_C * K)                       # outer edge of the frame = the area
-pcx, pbot, sw2 = 185.3, 92.0, 1.6
-add(f'<rect x="{pcx-ps/2+sw2/2:.3f}" y="{pbot-ps+sw2/2:.3f}" width="{ps-sw2:.3f}" '
-    f'height="{ps-sw2:.3f}" rx="2.0" fill="{BLUE_PALE}" stroke="{BLUE_DK}" '
-    f'stroke-width="{sw2}"/>')
-text(pcx, pbot - ps / 2 + 1.8, gt(PROJ_C), 5.2, BLUE)
-text(pcx, pbot + 6.2, "Projected Plastics", 5.2, BLUE)
-text(pcx, pbot + 12.6, str(PROJ_YEAR), 5.2, BLUE)
+# ---------------------------------------------------------------- inset geometry
+GAPZ = 17.0                       # room for the zoom label between tile and inset
+IX = X0 + W_T + GAPZ
+# frame on the same lines as the tiles' top and bottom edges (tiles are inset G/2);
+# the zoom outline on the plastics tile sits on the tile edge too, so both strokes
+# straddle the same y and the top connector is exactly horizontal
+IY = Y0 + G / 2
+PAD = 4.0
+sideA = math.sqrt(L["Animals"] * KI)
+s26 = math.sqrt(P26["produced"] * KI)
+s50 = math.sqrt(P50["produced"] * KI)
+LABW = 24.0
+ROW1_X = PAD + sideA + 11.5                    # block x offset (animals to its left), both rows; wide enough
+                                               # for the bold "4.8×" with clearance from the 2050 dashed outline
+IW = max(ROW1_X + s26 + 1.6 + LABW, ROW1_X + s50 + 1.4) + PAD
+IH = H - G
 
-DY = 9.0                                         # space freed by removing the title
-W, Ht = 216.0, 158.0 - DY
+
+def block(bx, by, d, side, dashed=False, inside=False):
+    wS = d["surface"] * KI / side
+    wC = (d["recycled"] + d["incinerated"]) * KI / side
+    hRe = d["recycled"] * KI / wC
+    hIn = d["incinerated"] * KI / wC
+    op = ""                                       # 2050 is marked by its dashed outline only
+    s = rect(bx, by, wS - G / 2, side, SURF, inset=False, extra=op)
+    cx = bx + wS + G / 2
+    rect(cx, by, wC - G / 2, hRe - G / 2, REC, inset=False, extra=op)
+    rect(cx, by + hRe + G / 2, wC - G / 2, hIn - G / 2, INC, inset=False, extra=op)
+    if dashed:
+        add(f'<rect x="{bx - 1.0:.3f}" y="{by - 1.0:.3f}" width="{side + 2.0:.3f}" '
+            f'height="{side + 2.0:.3f}" rx="{RX + 0.8}" fill="none" stroke="{INK}" '
+            f'stroke-width="{LW}" stroke-dasharray="1.6 1.0"/>')
+    sx_ = bx + (wS - G / 2) / 2
+    text(sx_, by + side / 2 + H3 * CAP / 2, gt(d["surface"]), H3, "#ffffff", weight="bold")
+    text(sx_, by + side - 2.2, "Surface", H3, "#ffffff")
+    lx = bx + side + (2.4 if dashed else 1.6)
+    if inside:                                    # boxes are wide enough: label inside
+        mx = cx + (wC - G / 2) / 2
+        for (yy, hh, v, word, ink) in ((by, hRe - G / 2, d["recycled"], "Recycled", "#ffffff"),
+                                       (by + hRe + G / 2, hIn - G / 2, d["incinerated"], "Incinerated", INK)):
+            yc = yy + hh / 2
+            text(mx, yc - 0.3, gt(v), H2, ink, weight="bold")
+            text(mx, yc + H3 * 1.15, word, H3, ink)
+        return s, lx
+    text(lx, by + H2 * CAP + 0.4, gt(d["recycled"]), H2, INK, anchor="start", weight="bold")
+    text(lx, by + H2 * CAP + 0.4 + H3 * 1.25, "Recycled", H3, INK, anchor="start")
+    yi = max(by + hRe + H2 * CAP + 0.4, by + H2 * CAP + 0.4 + H3 * 1.25 + H2 * 1.4)
+    text(lx, yi, gt(d["incinerated"]), H2, INK, anchor="start", weight="bold")
+    text(lx, yi + H3 * 1.25, "Incinerated", H3, INK, anchor="start")
+    return s, lx
+
+
+# zoom: black outline on the tile and the frame, straight connectors (as in 1B)
+px, py, pw, ph = PT_
+line(px + pw, py, IX, IY, ZOOM, ZW)
+line(px + pw, py + ph, IX, IY + IH, ZOOM, ZW)
+add(f'<rect x="{px:.3f}" y="{py:.3f}" width="{pw:.3f}" height="{ph:.3f}" '
+    f'rx="{RX}" fill="none" stroke="{ZOOM}" stroke-width="{ZW}"/>')
+zx = (px + pw + IX) / 2
+zy = py + ph + 9.0                               # inside the wedge, below the title link
+for i, word in enumerate(("Inset", f"{MAG:g}×", "area")):  # short lines: the gap is ~15 mm
+    text(zx, zy + i * H3 * 1.15, word, H3, "#333333", style="italic")
+
+add(f'<rect x="{IX:.2f}" y="{IY:.2f}" width="{IW:.2f}" height="{IH:.2f}" rx="0.6" '
+    f'fill="#ffffff" stroke="{ZOOM}" stroke-width="{ZW}"/>')
+
+# inset key, top right
+kis = math.sqrt(KI)
+kix = IX + IW - PAD - kis
+kiy = IY + PAD - 0.6
+rect(kix, kiy, kis, kis, "#555555", inset=False)
+text(kix - 1.4, kiy + kis / 2 + H3 * CAP / 2, "1 Gt =", H3, "#333333", anchor="end")
+
+add('<defs><linearGradient id="zoomA" x1="0" y1="0" x2="1" y2="0">'
+    f'<stop offset="0" stop-color="{COL["Animals"][0]}" stop-opacity="0.9"/>'
+    f'<stop offset="1" stop-color="{SURF}" stop-opacity="0.25"/></linearGradient></defs>')
+
+SUB = H2 * 1.35                                  # title baseline to subtitle baseline
+HEAD_GAP = 4.2                                   # subtitle baseline to block top
+bx = IX + ROW1_X
+
+
+def section(title_y, d, side, subtitle, dashed=False, title=None, animals_label=True):
+    """Two-line heading, then animals -> surface comparison and the split block."""
+    if title is None:                            # two lines: "Plastics N Gt" over the subtitle
+        text(IX + PAD, title_y, f"Plastics {gt(d['produced'])}", H1, INK, anchor="start", weight="bold")
+        text(IX + PAD, title_y + SUB, subtitle, H2, INK, anchor="start")
+        by = title_y + SUB + HEAD_GAP
+    else:                                        # one promoted line
+        text(IX + PAD, title_y, title, H1, INK, anchor="start", weight="bold")
+        by = title_y + HEAD_GAP + 1.0
+    (sx, sy, sw, sh), _ = block(bx, by, d, side, dashed=dashed, inside=dashed)
+    ax = IX + PAD
+    ay = sy + sh / 2 - sideA / 2
+    add(f'<polygon points="{ax + sideA:.2f},{ay:.2f} {sx:.2f},{sy:.2f} {sx:.2f},{sy + sh:.2f} '
+        f'{ax + sideA:.2f},{ay + sideA:.2f}" fill="url(#zoomA)"/>')
+    rect(ax, ay, sideA, sideA, COL["Animals"][0], inset=False)
+    text(ax + sideA / 2, ay + sideA / 2 + H3 * CAP / 2, gt(L["Animals"]), H3,
+         COL["Animals"][1], weight="bold")
+    if animals_label:                            # named once, in the 2026 row
+        text(ax + sideA / 2, ay - 1.8, "Animals", H2, COL["Animals"][1], weight="bold")
+    edge = sx - 1.0 if dashed else sx            # 2050: the dashed outline sits 1 mm outside the block
+    text((ax + sideA + edge) / 2, ay + sideA / 2 + H3 * CAP / 2,
+         f'{d["surface"] / L["Animals"]:.1f}×', H3, "#333333", weight="bold")
+    return by
+
+
+# produced to 2026: title joined to the treemap tile by a horizontal line
+t26 = IY + PAD + H1 * CAP
+tly = t26 - H1 * CAP / 2
+line(px + pw, tly, IX + PAD - 1.2, tly, SURF, LW)
+by26 = section(t26, P26, s26, f"Produced by {N.YEAR}")
+
+# projected by 2050, anchored to the bottom of the frame
+# the 2050 section hangs off the divider exactly as the 2026 section hangs off the frame
+# top (title PAD + cap height below it); leftover space is split evenly above the
+# divider and below the 2050 block
+head50 = PAD + H1 * CAP + HEAD_GAP + 1.0         # divider -> 2050 block top
+gap = (IY + IH - (by26 + s26) - head50 - s50 - 1.0) / 2
+ydiv = by26 + s26 + gap
+t50 = ydiv + PAD + H1 * CAP
+section(t50, P50, s50, None, dashed=True, animals_label=False,
+        title=f"{gt(P50['produced'])} projected by {PROJ_YEAR}")
+
+# dotted divider halfway between the 2026 block and the 2050 title
+add(f'<line x1="{IX + PAD:.2f}" y1="{ydiv:.2f}" x2="{IX + IW - PAD:.2f}" y2="{ydiv:.2f}" '
+    f'stroke="#555555" stroke-width="{LW}" stroke-dasharray="2.0 1.2"/>')
+
+W = IX + IW + 1.0
+Ht = PANEL_H
 OUT.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n'
-               f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}mm" height="{Ht}mm" '
-               f'viewBox="0 0 {W} {Ht}">\n<rect width="100%" height="100%" fill="#ffffff"/>\n'
-               + f'<g transform="translate(0,{-DY})">\n' + "\n".join(parts) + "\n</g>\n</svg>\n")
-print(OUT)
-print(f"plastics 2026 {N.PRODUCED_C:.2f} Gt C (side {side:.1f} mm); "
-      f"{PROJ_YEAR} {PROJ_C:.2f} Gt C (side {ps:.1f} mm)")
+               f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.2f}mm" height="{Ht:.2f}mm" '
+               f'viewBox="0 0 {W:.2f} {Ht:.2f}">\n<rect width="100%" height="100%" fill="#ffffff"/>\n'
+               + "\n".join(parts) + "\n</svg>\n")
+print(OUT, f"{W:.1f} x {Ht:.1f} mm; tiers {H1}/{H2}/{H3} mm = 7/6/5 pt at print")
+if shutil.which("rsvg-convert"):
+    subprocess.run(["rsvg-convert", "-d", "300", "-p", "300", "-o", str(PNG), str(OUT)], check=True)

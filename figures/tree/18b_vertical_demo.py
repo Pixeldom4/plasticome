@@ -29,6 +29,11 @@ Writes runs/all-sequences/results/figures/mechanism-groups/tree-vertical/tree-ve
 or with --insets the parallel demo (a round close up of every active site at the
 top right of its column) to .../mechanism-groups/demo/.
 Check that SVG for Inkscape edits (grep -c inkscape) before running: this overwrites it.
+The SVG's font-family is rewritten to the stack "Arial, Helvetica, sans-serif" (font_stack).
+
+Manuscript Figure 2a: the root is .../mechanism-groups/final/tree-vertical.svg. To update it,
+back it up into final/backup/, copy tree-vertical/tree-vertical.svg over it, then run
+petadex-manuscript/figure-svgs/figure-composites/build-figure-2-composite.py --png.
 
 Usage (plasticome env): python 18b_vertical_demo.py [--insets]
 """
@@ -82,6 +87,22 @@ def main():
         vfs, ls, row_h = new_vfs, new_ls, new_row_h
     print("".join(l + "\n" for l in out.splitlines()
                   if "canvas" in l or "layout" in l or "inset" in l), end="")
+    n = font_stack(os.path.join(OUT, "tree-vertical.svg"))
+    print(f"  font stack: {n} text elements -> {FONT_STACK}")
+
+
+FONT_STACK = f"{FONT}, Helvetica, sans-serif"
+
+
+def font_stack(path):
+    """matplotlib writes font-family: 'Arial'; give the SVG a fallback stack so it renders
+    the same where Arial is missing (the manuscript Figure 2 copy uses this stack)."""
+    with open(path) as fh:
+        s = fh.read()
+    s, n = re.subn(rf"font-family: '{re.escape(FONT)}'", f"font-family: {FONT_STACK}", s)
+    with open(path, "w") as fh:
+        fh.write(s)
+    return n
 
 
 if __name__ == "__main__":
